@@ -14,6 +14,8 @@ export function setAccessToken(token: string | null) {
   } else {
     delete api.defaults.headers.common.Authorization;
     sessionStorage.removeItem('discover_access_token');
+    sessionStorage.removeItem('discover_username');
+    sessionStorage.removeItem('discover_role');
   }
 }
 
@@ -74,6 +76,9 @@ export type CashSale = {
 export async function login(username: string, password: string) {
   const { data } = await api.post<LoginResponse>('/api/auth/login', { username, password });
   setAccessToken(data.accessToken);
+  sessionStorage.setItem('discover_username', data.username);
+  sessionStorage.setItem('discover_role', data.role);
+  window.dispatchEvent(new Event('discover-auth-changed'));
   return data;
 }
 

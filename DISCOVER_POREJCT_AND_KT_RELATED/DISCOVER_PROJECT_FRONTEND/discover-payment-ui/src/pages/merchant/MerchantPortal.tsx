@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import {
   Alert, Box, Button, Card, CardContent, Chip, CircularProgress,
   Grid, Paper, Stack, Tab, Tabs, TextField, Typography,
@@ -44,7 +45,7 @@ function display(value: unknown): string {
 function titleCase(value: string) {
   return value.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
 }
-function Metric({ label, value, icon }: { label: string; value: string; icon: React.ReactNode }) {
+function Metric({ label, value, icon }: { label: string; value: string; icon: ReactNode }) {
   return <Card sx={{ height: '100%' }}><CardContent>
     <Stack direction="row" justifyContent="space-between" alignItems="center">
       <Typography color="text.secondary" fontSize={12} fontWeight={700}>{label}</Typography>
@@ -75,8 +76,8 @@ export default function MerchantPortal() {
       if (target === 'dashboard') data = await getMerchantPortalResource('dashboard');
       else if (target === 'transactions' || target === 'refunds') {
         const params: Record<string, unknown> = { page, size: 20 };
-        if (from) params.from = from;
-        if (to) params.to = to;
+        if (target === 'transactions' && from) params.from = `${from}T00:00:00`;
+        if (target === 'transactions' && to) params.to = `${to}T23:59:59`;
         data = await getMerchantPortalResource(target, params);
       } else if (target === 'settlements' || target === 'stores' || target === 'terminals' || target === 'profile') {
         data = await getMerchantPortalResource(target);
@@ -135,6 +136,7 @@ export default function MerchantPortal() {
   </CardContent></Card>;
 
   return <Stack spacing={2.5}>
+    <Box className="merchant-photo-banner"><Box><Typography className="eyebrow">MERCHANT EXPERIENCE</Typography><Typography variant="h5" fontWeight={900} color="white">Your business. Every payment. One view.</Typography><Typography color="rgba(255,255,255,.8)" fontSize={12}>A merchant workspace connected to your local payment platform.</Typography></Box></Box>
     <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" alignItems={{ md: 'center' }} spacing={1}>
       <Box><Typography variant="h4">Merchant Portal</Typography><Typography color="text.secondary" sx={{ mt: .5 }}>Backend-connected merchant workspace · {user.username}</Typography></Box>
       <Stack direction="row" spacing={1}>
@@ -155,8 +157,8 @@ export default function MerchantPortal() {
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, sm: 6, lg: 3 }}><Metric label="Merchant" value={display(dashboard.merchantName ?? dashboard.merchantCode ?? user.username)} icon={<StorefrontRoundedIcon />} /></Grid>
         <Grid size={{ xs: 12, sm: 6, lg: 3 }}><Metric label="Transactions" value={display(dashboard.transactionCount ?? dashboard.totalTransactions ?? '—')} icon={<ReceiptLongRoundedIcon />} /></Grid>
-        <Grid size={{ xs: 12, sm: 6, lg: 3 }}><Metric label="Sales / Volume" value={display(dashboard.totalSales ?? dashboard.salesAmount ?? dashboard.transactionVolume ?? '—')} icon={<AccountBalanceRoundedIcon />} /></Grid>
-        <Grid size={{ xs: 12, sm: 6, lg: 3 }}><Metric label="Terminals" value={display(dashboard.terminalCount ?? '—')} icon={<PointOfSaleRoundedIcon />} /></Grid>
+        <Grid size={{ xs: 12, sm: 6, lg: 3 }}><Metric label="Sales / Volume" value={display(dashboard.transactionAmount ?? '—')} icon={<AccountBalanceRoundedIcon />} /></Grid>
+        <Grid size={{ xs: 12, sm: 6, lg: 3 }}><Metric label="Approved" value={display(dashboard.approvedCount ?? '—')} icon={<PointOfSaleRoundedIcon />} /></Grid>
       </Grid>
       <Card><CardContent>
         <Typography variant="h6">Backend dashboard response</Typography>
@@ -168,8 +170,8 @@ export default function MerchantPortal() {
       <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" alignItems={{ md: 'center' }} spacing={1} sx={{ mb: 2 }}>
         <Box><Typography variant="h6">{section === 'transactions' ? 'Payment transactions' : 'Refund history'}</Typography><Typography color="text.secondary" fontSize={12}>Newest records · 20 per page</Typography></Box>
         <Stack direction="row" spacing={1} flexWrap="wrap">
-          <TextField size="small" type="date" label="From" InputLabelProps={{ shrink: true }} value={from} onChange={e => setFrom(e.target.value)} />
-          <TextField size="small" type="date" label="To" InputLabelProps={{ shrink: true }} value={to} onChange={e => setTo(e.target.value)} />
+          <TextField size="small" type="date" label="From" slotProps={{ inputLabel: { shrink: true } }} value={from} onChange={e => setFrom(e.target.value)} />
+          <TextField size="small" type="date" label="To" slotProps={{ inputLabel: { shrink: true } }} value={to} onChange={e => setTo(e.target.value)} />
           <Button variant="contained" onClick={() => { setPage(0); void loadSection(section); }}>Apply</Button>
         </Stack>
       </Stack>

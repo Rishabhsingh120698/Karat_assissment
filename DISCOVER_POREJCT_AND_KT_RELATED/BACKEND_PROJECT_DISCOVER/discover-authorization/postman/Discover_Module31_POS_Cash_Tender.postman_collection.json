@@ -1,0 +1,9 @@
+{
+  "info": {"name": "Discover Module 31 - POS Cash Tender", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+  "item": [
+    {"name": "01 - Create cash sale", "request": {"method": "POST", "header": [{"key": "Content-Type", "value": "application/json"}], "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{merchantToken}}", "type": "string"}]}, "body": {"mode": "raw", "raw": "{\n  \"transactionReference\": \"CASH-M31-0001\",\n  \"terminalCode\": \"{{terminalCode}}\",\n  \"saleAmount\": 750.00,\n  \"amountTendered\": 1000.00,\n  \"currencyCode\": \"INR\"\n}", "options": {"raw": {"language": "json"}}}, "url": "{{baseUrl}}/api/pos/cash-sales"}},
+    {"name": "02 - Get cash sale", "request": {"method": "GET", "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{merchantToken}}", "type": "string"}]}, "url": "{{baseUrl}}/api/pos/cash-sales/{{cashSaleId}}"}},
+    {"name": "03 - Cash sales for shift", "request": {"method": "GET", "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{merchantToken}}", "type": "string"}]}, "url": "{{baseUrl}}/api/pos/cash-sales/shift/{{shiftId}}"}},
+    {"name": "04 - Get shift reconciliation", "request": {"method": "GET", "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{merchantToken}}", "type": "string"}]}, "url": "{{baseUrl}}/api/pos/shifts/{{shiftId}}/reconciliation"}}
+  ]
+}

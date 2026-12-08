@@ -1,0 +1,2 @@
+package com.discover.authorization.dispute.dto;
+public class ResolveDisputeRequest { private String outcome; private String actor; private String resolution; public String getOutcome(){return outcome;} public void setOutcome(String v){outcome=v;} public String getActor(){return actor;} public void setActor(String v){actor=v;} public String getResolution(){return resolution;} public void setResolution(String v){resolution=v;} }

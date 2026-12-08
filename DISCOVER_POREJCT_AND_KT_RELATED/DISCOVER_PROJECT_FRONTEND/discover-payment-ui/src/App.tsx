@@ -4,9 +4,10 @@ import { Box } from '@mui/material';
 import Header from './components/layout/Header';
 import Sidebar, { drawerWidth } from './components/layout/Sidebar';
 import Dashboard from './pages/dashboard/Dashboard';
-import ModulePlaceholder from './pages/modules/ModulePlaceholder';
+import OperationsWorkspace from './pages/workspace/OperationsWorkspace';
 import POSTerminal from './pages/pos/POSTerminal';
 import MerchantPortal from './pages/merchant/MerchantPortal';
+import ErrorBoundary from './components/ErrorBoundary';
 
 const pages = [
   { path: '/pos', title: 'POS Terminal', description: 'A cashier-facing checkout experience for product selection, cart management, cash and simulated card payments, receipts, refunds and shift operations.', capabilities: ['Product catalogue and shopping cart', 'Cash and simulated card payment', 'Authorization response and receipt', 'Refund, reprint and shift management'] },
@@ -26,13 +27,13 @@ export default function App() {
       <Box component="main" sx={{ flexGrow: 1, minWidth: 0, ml: { md: `${drawerWidth}px` } }}>
         <Header onMenuClick={() => setMobileOpen(true)} />
         <Box sx={{ p: { xs: 2, sm: 2.5, lg: 3.5 } }}>
-          <Routes>
+          <ErrorBoundary><Routes>
             <Route path="/" element={<Dashboard />} />
             {pages.map((page) => (
-              <Route key={page.path} path={page.path} element={page.path === '/pos' ? <POSTerminal /> : page.path === '/merchant' ? <MerchantPortal /> : <ModulePlaceholder {...page} />} />
+              <Route key={page.path} path={page.path} element={page.path === '/pos' ? <POSTerminal /> : page.path === '/merchant' ? <MerchantPortal /> : <OperationsWorkspace kind={page.path.slice(1) as 'acquirer' | 'network' | 'issuer' | 'admin'} />} />
             ))}
             <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+          </Routes></ErrorBoundary>
         </Box>
       </Box>
     </Box>

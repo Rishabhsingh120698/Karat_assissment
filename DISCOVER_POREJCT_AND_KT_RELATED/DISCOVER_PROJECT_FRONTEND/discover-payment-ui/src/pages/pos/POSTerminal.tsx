@@ -10,26 +10,25 @@ import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import CreditCardRoundedIcon from '@mui/icons-material/CreditCardRounded';
 import PaymentsRoundedIcon from '@mui/icons-material/PaymentsRounded';
 import ReceiptLongRoundedIcon from '@mui/icons-material/ReceiptLongRounded';
-import PointOfSaleRoundedIcon from '@mui/icons-material/PointOfSaleRounded';
 import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
 import {
-  api, capturePayment, createCardPayment, createCashSale, errorMessage,
+  api, capturePayment, createCardPayment, createCashSale, checkRefundEligibility, createRefund, errorMessage,
   getActiveShift, getPaymentHistory, login, setAccessToken,
 } from '../../services/posApi';
 import type { CashSale, LoginResponse, PosPayment, PosShift } from '../../services/posApi';
 
-type Product = { id: number; name: string; category: string; price: number; sku: string; color: string };
+type Product = { id: number; name: string; category: string; price: number; sku: string; color: string; image: string };
 type CartLine = { product: Product; quantity: number };
 type Receipt = { id: string; amount: number; method: 'CARD' | 'CASH'; status: string; time: string; detail: string };
 const products: Product[] = [
-  { id: 1, name: 'Wireless Headphones', category: 'Electronics', price: 2499, sku: 'EL-1001', color: '#E9F0FF' },
-  { id: 2, name: 'Bluetooth Speaker', category: 'Electronics', price: 1899, sku: 'EL-1002', color: '#EAF7F1' },
-  { id: 3, name: 'USB-C Charger', category: 'Accessories', price: 799, sku: 'AC-2001', color: '#FFF2E8' },
-  { id: 4, name: 'Travel Backpack', category: 'Lifestyle', price: 1599, sku: 'LF-3001', color: '#F3EDFF' },
-  { id: 5, name: 'Smart Watch', category: 'Electronics', price: 4299, sku: 'EL-1003', color: '#E8F6FA' },
-  { id: 6, name: 'Water Bottle', category: 'Lifestyle', price: 499, sku: 'LF-3002', color: '#FFF0F2' },
-  { id: 7, name: 'Phone Case', category: 'Accessories', price: 399, sku: 'AC-2002', color: '#F1F3F7' },
-  { id: 8, name: 'Desk Lamp', category: 'Lifestyle', price: 1199, sku: 'LF-3003', color: '#FFF7DF' },
+  { id: 1, name: 'Smart POS Terminal', category: 'Terminals', price: 12999, sku: 'HW-1001', color: '#E9F0FF', image: '/images/products/pos-terminal.png' },
+  { id: 2, name: 'POS Touchscreen Station', category: 'Terminals', price: 24999, sku: 'HW-1002', color: '#EAF7F1', image: '/images/products/pos-touchscreen.png' },
+  { id: 3, name: 'Thermal Receipt Printer', category: 'Printers', price: 5499, sku: 'PR-2001', color: '#FFF2E8', image: '/images/products/receipt-printer.png' },
+  { id: 4, name: 'Barcode Scanner', category: 'Readers', price: 3299, sku: 'RD-3001', color: '#F3EDFF', image: '/images/products/barcode-scanner.png' },
+  { id: 5, name: 'Contactless Card Reader', category: 'Readers', price: 4299, sku: 'RD-3002', color: '#E8F6FA', image: '/images/products/contactless-reader.png' },
+  { id: 6, name: 'Compact Receipt Printer', category: 'Printers', price: 3899, sku: 'PR-2002', color: '#FFF0F2', image: '/images/products/mini-printer.png' },
+  { id: 7, name: 'POS Cash Drawer', category: 'Accessories', price: 2799, sku: 'AC-4001', color: '#F1F3F7', image: '/images/products/cash-drawer.png' },
+  { id: 8, name: 'Payment Card Starter Set', category: 'Accessories', price: 499, sku: 'AC-4002', color: '#FFF7DF', image: '/images/products/payment-cards.png' },
 ];
 const money = (n: number) => n.toLocaleString('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const ref = (prefix: string) => `${prefix}-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
@@ -50,6 +49,16 @@ export default function POSTerminal() {
   const [snack, setSnack] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [shiftDialog, setShiftDialog] = useState(false);
+  const [closeShiftDialog, setCloseShiftDialog] = useState(false);
+  const [terminalCodeInput, setTerminalCodeInput] = useState('POS-PUNE-001');
+  const [openingCashInput, setOpeningCashInput] = useState('500');
+  const [shiftNote, setShiftNote] = useState('');
+  const [declaredCashInput, setDeclaredCashInput] = useState('');
+  const [refundPayment, setRefundPayment] = useState<PosPayment | null>(null);
+  const [refundAmount, setRefundAmount] = useState('');
+  const [refundReason, setRefundReason] = useState('Customer return');
+  const [refundEligibility, setRefundEligibility] = useState<any>(null);
   const subtotal = useMemo(() => cart.reduce((sum, line) => sum + line.product.price * line.quantity, 0), [cart]);
   // This 18% is retained from the original demo UI. Confirm the tax rule with the backend/business configuration before production use.
   const tax = Math.round(subtotal * 18) / 100;
@@ -58,14 +67,10 @@ export default function POSTerminal() {
 
   async function refreshBackend() {
     setError('');
-    try {
-      const active = await getActiveShift();
-      setShift(active);
-      const history = await getPaymentHistory();
-      setPayments(history);
-    } catch (e) {
-      setError(errorMessage(e));
-    }
+    try { const active = await getActiveShift(); setShift(active); }
+    catch (e) { setShift(null); setError(`Active shift: ${errorMessage(e)}`); }
+    try { const history = await getPaymentHistory(); setPayments(history); }
+    catch (e) { setError(old => old ? `${old} · Transaction history: ${errorMessage(e)}` : errorMessage(e)); }
   }
 
   useEffect(() => {
@@ -135,6 +140,32 @@ export default function POSTerminal() {
     finally { setBusy(false); }
   }
 
+  async function openShift() {
+    setBusy(true); setError('');
+    try { const { data } = await api.post<PosShift>('/api/pos/shifts/open', { terminalCode: terminalCodeInput.trim(), openingCash: Number(openingCashInput), currencyCode: 'INR', openingNote: shiftNote }); setShift(data); setShiftDialog(false); setSnack(`Shift #${data.shiftId} opened.`); }
+    catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+  }
+
+  async function closeShift() {
+    if (!shift) return; setBusy(true); setError('');
+    try { const { data } = await api.post<PosShift>(`/api/pos/shifts/${shift.shiftId}/close`, { declaredClosingCash: Number(declaredCashInput || shift.expectedClosingCash || 0), closingNote: shiftNote }); setShift(data); setCloseShiftDialog(false); setSnack(`Shift #${data.shiftId} closed.`); }
+    catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+  }
+
+  async function beginRefund(payment: PosPayment) {
+    setBusy(true); setError('');
+    try { const eligibility = await checkRefundEligibility(payment.posPaymentId); setRefundEligibility(eligibility); setRefundPayment(payment); setRefundAmount(String(payment.amount)); }
+    catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+  }
+
+  async function submitRefund() {
+    if (!refundPayment) return; setBusy(true); setError('');
+    try { const response = await createRefund(refundPayment.posPaymentId, Number(refundAmount), refundReason); setSnack('Refund request submitted to backend.'); setResultForRefund(response); setRefundPayment(null); await refreshBackend(); }
+    catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+  }
+
+  function setResultForRefund(_response: unknown) { setSnack('Refund response received. Check the transaction history and backend refund records.'); }
+
   async function handleCapture(payment: PosPayment) {
     setBusy(true); setError('');
     try { await capturePayment(payment.posPaymentId); await refreshBackend(); setSnack(`Payment ${payment.posPaymentId} captured.`); }
@@ -159,9 +190,11 @@ export default function POSTerminal() {
   </CardContent></Card>;
 
   return <Stack spacing={2.5}>
+    <Box className="pos-photo-banner"><Box><Typography className="eyebrow">MERCHANT CHECKOUT · PAYMENT HARDWARE</Typography><Typography variant="h5" fontWeight={900} color="white">Fast, simple and secure checkout</Typography><Typography color="rgba(255,255,255,.78)" fontSize={12}>A local training terminal connected to your payment backend.</Typography></Box></Box>
+    <Paper variant="outlined" sx={{overflow:"hidden",borderRadius:3}}><Box component="img" src="/images/payment-hardware-showcase.png" alt="Retail payment terminal, POS touchscreen, receipt printer and card reader hardware" sx={{display:"block",width:"100%",maxHeight:230,objectFit:"cover",objectPosition:"center 55%"}}/><Box sx={{px:2,py:1.2,display:"flex",alignItems:"center",justifyContent:"space-between",gap:1,flexWrap:"wrap"}}><Typography fontWeight={850} fontSize={13}>Retail checkout equipment</Typography><Typography color="text.secondary" fontSize={11}>Illustrative POS hardware · Local simulator catalogue</Typography></Box></Paper>
     <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" alignItems={{ md: 'center' }} spacing={1}>
       <Box><Typography variant="h4">POS Terminal</Typography><Typography color="text.secondary" sx={{ mt: .5 }}>Backend-connected checkout · {shift?.merchantCode || 'Merchant'} · {shift?.terminalCode || 'Terminal'}</Typography></Box>
-      <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap"><Chip color={shift?.status === 'OPEN' ? 'success' : 'warning'} label={shift?.status || 'No active shift'} /><Button size="small" variant="outlined" onClick={refreshBackend} disabled={busy}>Refresh backend</Button><Button size="small" color="inherit" onClick={logout}>Sign out</Button></Stack>
+      <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap"><Chip color={shift?.status === 'OPEN' ? 'success' : 'warning'} label={shift?.status || 'No active shift'} /><Button size="small" variant="outlined" onClick={refreshBackend} disabled={busy}>Refresh backend</Button>{shift ? <Button size="small" color="warning" variant="contained" onClick={()=>{setDeclaredCashInput(String(shift.expectedClosingCash||0));setCloseShiftDialog(true);}}>Close shift</Button> : <Button size="small" variant="contained" onClick={()=>setShiftDialog(true)}>Open shift</Button>}<Button size="small" color="inherit" onClick={logout}>Sign out</Button></Stack>
     </Stack>
     <Alert severity="info">Backend-connected training simulator. Card authorization and cash sales are sent to your local Spring Boot application. The product catalogue and 18% tax calculation remain sample frontend data in this integration build.</Alert>
     {error && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}
@@ -171,11 +204,11 @@ export default function POSTerminal() {
       <Grid size={{ xs: 12, lg: 7 }}>
         <Card><CardContent>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} justifyContent="space-between" sx={{ mb: 2 }}>
-            <Typography variant="h6">Product catalogue <Chip size="small" label="sample catalogue" /></Typography>
-            <TextField size="small" placeholder="Search products or SKU" value={search} onChange={e => setSearch(e.target.value)} InputProps={{ startAdornment: <SearchRoundedIcon fontSize="small" sx={{ mr: 1, color: 'text.secondary' }} /> }} sx={{ minWidth: { sm: 240 } }} />
+            <Typography variant="h6">Payment hardware & accessories <Chip size="small" label="demo catalogue" /></Typography>
+            <TextField size="small" placeholder="Search products or SKU" value={search} onChange={e => setSearch(e.target.value)} slotProps={{ input: { startAdornment: <SearchRoundedIcon fontSize="small" sx={{ mr: 1, color: 'text.secondary' }} /> } }} sx={{ minWidth: { sm: 240 } }} />
           </Stack>
-          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 2 }}>{['All', 'Electronics', 'Accessories', 'Lifestyle'].map(c => <Chip key={c} label={c} clickable color={category === c ? 'primary' : 'default'} variant={category === c ? 'filled' : 'outlined'} onClick={() => setCategory(c)} />)}</Stack>
-          <Grid container spacing={1.5}>{filtered.map(p => <Grid key={p.id} size={{ xs: 6, sm: 4 }}><Paper variant="outlined" sx={{ p: 1.5, height: '100%' }}><Box sx={{ height: 74, borderRadius: 2, bgcolor: p.color, display: 'grid', placeItems: 'center', mb: 1 }}><PointOfSaleRoundedIcon sx={{ fontSize: 34, color: 'primary.main' }} /></Box><Typography fontWeight={750} fontSize={13}>{p.name}</Typography><Typography color="text.secondary" variant="caption">{p.sku}</Typography><Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mt: 1 }}><Typography fontWeight={800}>{money(p.price)}</Typography><IconButton size="small" color="primary" onClick={() => add(p)} aria-label={`Add ${p.name}`}><AddRoundedIcon /></IconButton></Stack></Paper></Grid>)}</Grid>
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 2 }}>{['All', 'Terminals', 'Readers', 'Printers', 'Accessories'].map(c => <Chip key={c} label={c} clickable color={category === c ? 'primary' : 'default'} variant={category === c ? 'filled' : 'outlined'} onClick={() => setCategory(c)} />)}</Stack>
+          <Grid container spacing={1.5}>{filtered.map(p => <Grid key={p.id} size={{ xs: 6, sm: 4 }}><Paper variant="outlined" sx={{ p: 1.5, height: '100%' }}><Box component="img" src={p.image} alt={p.name} loading="lazy" sx={{height:112,width:"100%",objectFit:"cover",borderRadius:2,bgcolor:p.color,mb:1}} /><Typography fontWeight={750} fontSize={13}>{p.name}</Typography><Typography color="text.secondary" variant="caption">{p.sku}</Typography><Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mt: 1 }}><Typography fontWeight={800}>{money(p.price)}</Typography><IconButton size="small" color="primary" onClick={() => add(p)} aria-label={`Add ${p.name}`}><AddRoundedIcon /></IconButton></Stack></Paper></Grid>)}</Grid>
           {!filtered.length && <Typography color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>No products match your search.</Typography>}
         </CardContent></Card>
       </Grid>
@@ -197,9 +230,12 @@ export default function POSTerminal() {
     </Grid>
     <Card><CardContent>
       <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}><Typography variant="h6">Backend card transactions</Typography><Chip size="small" label={`${payments.length} records`} /></Stack>
-      {payments.length === 0 ? <Typography color="text.secondary" variant="body2">No card transactions returned by the backend.</Typography> : <Stack divider={<Divider flexItem />} spacing={1.2}>{payments.map(p => <Stack key={p.posPaymentId} direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}><Box sx={{ flex: 1 }}><Typography fontWeight={750}>{p.transactionReference} · #{p.posPaymentId}</Typography><Typography variant="caption" color="text.secondary">{p.createdAt} · {p.terminalCode}</Typography></Box><Typography fontWeight={800}>{money(Number(p.amount))}</Typography><Chip size="small" label={p.status} color={p.status === 'AUTHORIZED' || p.status === 'CAPTURED' ? 'success' : p.status === 'DECLINED' ? 'error' : 'default'} />{p.status === 'AUTHORIZED' && <Button size="small" disabled={busy} onClick={() => handleCapture(p)}>Capture</Button>}</Stack>)}</Stack>}
+      {payments.length === 0 ? <Typography color="text.secondary" variant="body2">No card transactions returned by the backend.</Typography> : <Stack divider={<Divider flexItem />} spacing={1.2}>{payments.map(p => <Stack key={p.posPaymentId} direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}><Box sx={{ flex: 1 }}><Typography fontWeight={750}>{p.transactionReference} · #{p.posPaymentId}</Typography><Typography variant="caption" color="text.secondary">{p.createdAt} · {p.terminalCode}</Typography></Box><Typography fontWeight={800}>{money(Number(p.amount))}</Typography><Chip size="small" label={p.status} color={p.status === 'AUTHORIZED' || p.status === 'CAPTURED' ? 'success' : p.status === 'DECLINED' ? 'error' : 'default'} />{p.status === 'AUTHORIZED' && <Button size="small" disabled={busy} onClick={() => handleCapture(p)}>Capture</Button>}{(p.status === 'CAPTURED' || p.status === 'SETTLED') && <Button size="small" color="warning" disabled={busy} onClick={() => beginRefund(p)}>Refund</Button>}</Stack>)}</Stack>}
       {cashSales.length > 0 && <><Divider sx={{ my: 2 }}/><Typography variant="subtitle1">Cash sales created this session</Typography>{cashSales.map(c => <Typography key={c.cashSaleId} variant="body2">{c.transactionReference} · {money(Number(c.saleAmount))} · Change {money(Number(c.changeDue))} · {c.status}</Typography>)}</>}
     </CardContent></Card>
+    <Dialog open={shiftDialog} onClose={()=>setShiftDialog(false)} fullWidth maxWidth="xs"><DialogTitle>Open POS shift</DialogTitle><DialogContent dividers><Stack spacing={2} sx={{pt:1}}><TextField label="Terminal code" value={terminalCodeInput} onChange={e=>setTerminalCodeInput(e.target.value)}/><TextField label="Opening cash (INR)" type="number" value={openingCashInput} onChange={e=>setOpeningCashInput(e.target.value)}/><TextField label="Opening note" value={shiftNote} onChange={e=>setShiftNote(e.target.value)}/><Alert severity="info">The backend validates that this terminal is active and belongs to your merchant account.</Alert></Stack></DialogContent><DialogActions><Button onClick={()=>setShiftDialog(false)}>Cancel</Button><Button variant="contained" disabled={busy||!terminalCodeInput.trim()} onClick={openShift}>Open shift</Button></DialogActions></Dialog>
+    <Dialog open={closeShiftDialog} onClose={()=>setCloseShiftDialog(false)} fullWidth maxWidth="xs"><DialogTitle>Close POS shift</DialogTitle><DialogContent dividers><Stack spacing={2} sx={{pt:1}}><Alert severity="info">Expected closing cash: {money(Number(shift?.expectedClosingCash||0))}</Alert><TextField label="Declared closing cash (INR)" type="number" value={declaredCashInput} onChange={e=>setDeclaredCashInput(e.target.value)}/><TextField label="Closing note" value={shiftNote} onChange={e=>setShiftNote(e.target.value)}/></Stack></DialogContent><DialogActions><Button onClick={()=>setCloseShiftDialog(false)}>Cancel</Button><Button variant="contained" color="warning" disabled={busy} onClick={closeShift}>Confirm close</Button></DialogActions></Dialog>
+    <Dialog open={Boolean(refundPayment)} onClose={()=>setRefundPayment(null)} fullWidth maxWidth="xs"><DialogTitle>Refund captured payment</DialogTitle><DialogContent dividers><Stack spacing={2} sx={{pt:1}}><Alert severity="info">{refundEligibility?JSON.stringify(refundEligibility):'Checking refund eligibility…'}</Alert><TextField label="Refund amount" type="number" value={refundAmount} onChange={e=>setRefundAmount(e.target.value)}/><TextField label="Refund reason" value={refundReason} onChange={e=>setRefundReason(e.target.value)}/></Stack></DialogContent><DialogActions><Button onClick={()=>setRefundPayment(null)}>Cancel</Button><Button variant="contained" color="warning" disabled={busy||Number(refundAmount)<=0} onClick={submitRefund}>Submit refund</Button></DialogActions></Dialog>
     <Dialog open={Boolean(receipt)} onClose={() => setReceipt(null)} fullWidth maxWidth="xs"><DialogTitle>Backend payment receipt</DialogTitle><DialogContent dividers>{receipt && <Stack spacing={1.2}><Typography variant="h5" fontWeight={850} textAlign="center">{receipt.status}</Typography><Typography textAlign="center" color="text.secondary">Discover Payment Simulator</Typography><Divider/><Stack direction="row" justifyContent="space-between"><Typography color="text.secondary">Backend ID</Typography><Typography fontWeight={700}>{receipt.id}</Typography></Stack><Stack direction="row" justifyContent="space-between"><Typography color="text.secondary">Date</Typography><Typography>{receipt.time}</Typography></Stack><Stack direction="row" justifyContent="space-between"><Typography color="text.secondary">Payment</Typography><Typography>{receipt.method}</Typography></Stack><Stack direction="row" justifyContent="space-between"><Typography color="text.secondary">Amount</Typography><Typography fontWeight={850}>{money(receipt.amount)}</Typography></Stack><Typography variant="caption" color="text.secondary">{receipt.detail}</Typography><Alert severity="info">This receipt reflects the response returned by your local Spring Boot backend.</Alert></Stack>}</DialogContent><DialogActions><Button onClick={() => window.print()} startIcon={<ReceiptLongRoundedIcon />}>Print</Button><Button variant="contained" onClick={() => setReceipt(null)}>Done</Button></DialogActions></Dialog>
     <Snackbar open={Boolean(snack)} autoHideDuration={3500} onClose={() => setSnack('')} message={snack}/>
   </Stack>;
