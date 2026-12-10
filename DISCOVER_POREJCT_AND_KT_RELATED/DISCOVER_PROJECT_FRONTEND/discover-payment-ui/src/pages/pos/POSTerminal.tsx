@@ -30,6 +30,19 @@ const products: Product[] = [
   { id: 7, name: 'POS Cash Drawer', category: 'Accessories', price: 2799, sku: 'AC-4001', color: '#F1F3F7', image: '/images/products/cash-drawer.png' },
   { id: 8, name: 'Payment Card Starter Set', category: 'Accessories', price: 499, sku: 'AC-4002', color: '#FFF7DF', image: '/images/products/payment-cards.png' },
 ];
+
+// First merchant-specific catalogue milestone. The profile is fetched from the
+// authenticated backend; no username or merchant ID is hardcoded here.
+const restaurantProducts: Product[] = [
+  { id: 101, name: 'Classic Margherita Pizza', category: 'Pizza', price: 299, sku: 'RST-PZ-001', color: '#FFF0E4', image: 'https://images.unsplash.com/photo-1574071318508-1cdbab80d002?w=720&auto=format&fit=crop&q=85' },
+  { id: 102, name: 'Farmhouse Pizza', category: 'Pizza', price: 399, sku: 'RST-PZ-002', color: '#F5EBDD', image: 'https://images.unsplash.com/photo-1513104890138-7c749659a591?w=720&auto=format&fit=crop&q=85' },
+  { id: 103, name: 'Veg Burger', category: 'Burgers', price: 189, sku: 'RST-BG-001', color: '#FBE9D8', image: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=720&auto=format&fit=crop&q=85' },
+  { id: 104, name: 'Paneer Wrap', category: 'Snacks', price: 169, sku: 'RST-SN-001', color: '#F4E9D5', image: 'https://images.unsplash.com/photo-1626700051175-6818013e1d4?w=720&auto=format&fit=crop&q=85' },
+  { id: 105, name: 'Pasta Alfredo', category: 'Main Course', price: 279, sku: 'RST-MC-001', color: '#F6EBD9', image: 'https://images.unsplash.com/photo-1473093295043-cdd812d0e601?w=720&auto=format&fit=crop&q=85' },
+  { id: 106, name: 'French Fries', category: 'Sides', price: 119, sku: 'RST-SD-001', color: '#FFF1D4', image: 'https://images.unsplash.com/photo-1573080496219-bb080dd4f877?w=720&auto=format&fit=crop&q=85' },
+  { id: 107, name: 'Chocolate Brownie', category: 'Desserts', price: 149, sku: 'RST-DE-001', color: '#F3E4DA', image: 'https://images.unsplash.com/photo-1606313564200-e75d5e30476c?w=720&auto=format&fit=crop&q=85' },
+  { id: 108, name: 'Fresh Lime Soda', category: 'Beverages', price: 99, sku: 'RST-BV-001', color: '#E8F2D9', image: 'https://images.unsplash.com/photo-1513558161293-cfad765edfd4?w=720&auto=format&fit=crop&q=85' },
+];
 const money = (n: number) => n.toLocaleString('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const ref = (prefix: string) => `${prefix}-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
@@ -42,6 +55,7 @@ export default function POSTerminal() {
   const [loginUser, setLoginUser] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [user, setUser] = useState<LoginResponse | null>(null);
+  const [merchantProfile, setMerchantProfile] = useState<{ merchantId: number; merchantCode: string; displayName: string; mcc: string } | null>(null);
   const [shift, setShift] = useState<PosShift | null>(null);
   const [payments, setPayments] = useState<PosPayment[]>([]);
   const [cashSales, setCashSales] = useState<CashSale[]>([]);
@@ -63,7 +77,10 @@ export default function POSTerminal() {
   // This 18% is retained from the original demo UI. Confirm the tax rule with the backend/business configuration before production use.
   const tax = Math.round(subtotal * 18) / 100;
   const total = Math.round((subtotal + tax) * 100) / 100;
-  const filtered = products.filter(p => (category === 'All' || p.category === category) && `${p.name} ${p.sku}`.toLowerCase().includes(search.toLowerCase()));
+  const isRestaurant = merchantProfile?.mcc === '5812';
+  const catalogue = isRestaurant ? restaurantProducts : products;
+  const categories = ['All', ...Array.from(new Set(catalogue.map(p => p.category)))];
+  const filtered = catalogue.filter(p => (category === 'All' || p.category === category) && `${p.name} ${p.sku}`.toLowerCase().includes(search.toLowerCase()));
 
   async function refreshBackend() {
     setError('');
@@ -80,6 +97,7 @@ export default function POSTerminal() {
         .then(({ data }) => {
           setUser({ tokenType: 'Bearer', accessToken: token, expiresInSeconds: 0, userId: data.userId, username: data.username, email: data.email, role: data.role });
           void refreshBackend();
+          void api.get('/api/merchant-portal/profile').then(({ data }) => setMerchantProfile(data)).catch(() => setMerchantProfile(null));
         })
         .catch(() => { setAccessToken(null); setUser(null); });
     }
@@ -98,6 +116,7 @@ export default function POSTerminal() {
       const result = await login(loginUser.trim(), loginPassword);
       if (result.role !== 'MERCHANT' && result.role !== 'ADMIN') throw new Error(`POS access requires MERCHANT or ADMIN role. Received ${result.role}.`);
       setUser(result); setLoginPassword('');
+      try { const { data } = await api.get('/api/merchant-portal/profile'); setMerchantProfile(data); } catch { setMerchantProfile(null); }
       await refreshBackend();
       setSnack(`Signed in as ${result.username}`);
     } catch (e) { setError(errorMessage(e)); }
@@ -174,7 +193,7 @@ export default function POSTerminal() {
   }
 
   function logout() {
-    setAccessToken(null); setUser(null); setShift(null); setPayments([]); setCashSales([]);
+    setAccessToken(null); setUser(null); setMerchantProfile(null); setShift(null); setPayments([]); setCashSales([]);
     setSnack('Signed out.'); 
   }
 
@@ -190,13 +209,13 @@ export default function POSTerminal() {
   </CardContent></Card>;
 
   return <Stack spacing={2.5}>
-    <Box className="pos-photo-banner"><Box><Typography className="eyebrow">MERCHANT CHECKOUT · PAYMENT HARDWARE</Typography><Typography variant="h5" fontWeight={900} color="white">Fast, simple and secure checkout</Typography><Typography color="rgba(255,255,255,.78)" fontSize={12}>A local training terminal connected to your payment backend.</Typography></Box></Box>
-    <Paper variant="outlined" sx={{overflow:"hidden",borderRadius:3}}><Box component="img" src="/images/payment-hardware-showcase.png" alt="Retail payment terminal, POS touchscreen, receipt printer and card reader hardware" sx={{display:"block",width:"100%",maxHeight:230,objectFit:"cover",objectPosition:"center 55%"}}/><Box sx={{px:2,py:1.2,display:"flex",alignItems:"center",justifyContent:"space-between",gap:1,flexWrap:"wrap"}}><Typography fontWeight={850} fontSize={13}>Retail checkout equipment</Typography><Typography color="text.secondary" fontSize={11}>Illustrative POS hardware · Local simulator catalogue</Typography></Box></Paper>
+    <Box className={isRestaurant ? "pos-photo-banner restaurant-pos-hero" : "pos-photo-banner"}><Box><Typography className="eyebrow">{isRestaurant ? 'RESTAURANT CHECKOUT · FOOD & BEVERAGES' : 'MERCHANT CHECKOUT · PAYMENT HARDWARE'}</Typography><Typography variant="h5" fontWeight={900} color="white">{isRestaurant ? 'A better way to serve every order' : 'Fast, simple and secure checkout'}</Typography><Typography color="rgba(255,255,255,.78)" fontSize={12}>{merchantProfile?.displayName || 'Your merchant'} · Local payment training terminal</Typography></Box></Box>
+    {!isRestaurant && <Paper variant="outlined" sx={{overflow:"hidden",borderRadius:3}}><Box component="img" src="/images/payment-hardware-showcase.png" alt="Retail payment terminal, POS touchscreen, receipt printer and card reader hardware" sx={{display:"block",width:"100%",maxHeight:230,objectFit:"cover",objectPosition:"center 55%"}}/><Box sx={{px:2,py:1.2,display:"flex",alignItems:"center",justifyContent:"space-between",gap:1,flexWrap:"wrap"}}><Typography fontWeight={850} fontSize={13}>Retail checkout equipment</Typography><Typography color="text.secondary" fontSize={11}>Illustrative POS hardware · Local simulator catalogue</Typography></Box></Paper>}
     <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" alignItems={{ md: 'center' }} spacing={1}>
-      <Box><Typography variant="h4">POS Terminal</Typography><Typography color="text.secondary" sx={{ mt: .5 }}>Backend-connected checkout · {shift?.merchantCode || 'Merchant'} · {shift?.terminalCode || 'Terminal'}</Typography></Box>
+      <Box><Typography variant="h4">POS Terminal</Typography><Typography color="text.secondary" sx={{ mt: .5 }}>Backend-connected checkout · {merchantProfile?.displayName || shift?.merchantCode || 'Merchant'} · {shift?.terminalCode || 'Terminal'}</Typography></Box>
       <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap"><Chip color={shift?.status === 'OPEN' ? 'success' : 'warning'} label={shift?.status || 'No active shift'} /><Button size="small" variant="outlined" onClick={refreshBackend} disabled={busy}>Refresh backend</Button>{shift ? <Button size="small" color="warning" variant="contained" onClick={()=>{setDeclaredCashInput(String(shift.expectedClosingCash||0));setCloseShiftDialog(true);}}>Close shift</Button> : <Button size="small" variant="contained" onClick={()=>setShiftDialog(true)}>Open shift</Button>}<Button size="small" color="inherit" onClick={logout}>Sign out</Button></Stack>
     </Stack>
-    <Alert severity="info">Backend-connected training simulator. Card authorization and cash sales are sent to your local Spring Boot application. The product catalogue and 18% tax calculation remain sample frontend data in this integration build.</Alert>
+    <Alert severity="info">Backend-connected training simulator. Card authorization and cash sales are sent to your local Spring Boot application. {isRestaurant ? 'Restaurant menu items are currently a sample frontend catalogue; tax remains an 18% demonstration value.' : 'The hardware catalogue and 18% tax calculation are sample frontend data.'}</Alert>
     {error && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}
     {shift && <Alert severity="success">Shift #{shift.shiftId} · {shift.username} · Opening cash {money(Number(shift.openingCash))} · Expected closing cash {money(Number(shift.expectedClosingCash))}</Alert>}
     {!shift && <Alert severity="warning">No active shift loaded. Refresh or open a shift through the existing shift workflow before cash sales.</Alert>}
@@ -204,11 +223,11 @@ export default function POSTerminal() {
       <Grid size={{ xs: 12, lg: 7 }}>
         <Card><CardContent>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} justifyContent="space-between" sx={{ mb: 2 }}>
-            <Typography variant="h6">Payment hardware & accessories <Chip size="small" label="demo catalogue" /></Typography>
+            <Typography variant="h6">{isRestaurant ? 'Restaurant menu' : 'Payment hardware & accessories'} <Chip size="small" label={isRestaurant ? 'restaurant demo menu' : 'demo catalogue'} /></Typography>
             <TextField size="small" placeholder="Search products or SKU" value={search} onChange={e => setSearch(e.target.value)} slotProps={{ input: { startAdornment: <SearchRoundedIcon fontSize="small" sx={{ mr: 1, color: 'text.secondary' }} /> } }} sx={{ minWidth: { sm: 240 } }} />
           </Stack>
-          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 2 }}>{['All', 'Terminals', 'Readers', 'Printers', 'Accessories'].map(c => <Chip key={c} label={c} clickable color={category === c ? 'primary' : 'default'} variant={category === c ? 'filled' : 'outlined'} onClick={() => setCategory(c)} />)}</Stack>
-          <Grid container spacing={1.5}>{filtered.map(p => <Grid key={p.id} size={{ xs: 6, sm: 4 }}><Paper variant="outlined" sx={{ p: 1.5, height: '100%' }}><Box component="img" src={p.image} alt={p.name} loading="lazy" sx={{height:112,width:"100%",objectFit:"cover",borderRadius:2,bgcolor:p.color,mb:1}} /><Typography fontWeight={750} fontSize={13}>{p.name}</Typography><Typography color="text.secondary" variant="caption">{p.sku}</Typography><Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mt: 1 }}><Typography fontWeight={800}>{money(p.price)}</Typography><IconButton size="small" color="primary" onClick={() => add(p)} aria-label={`Add ${p.name}`}><AddRoundedIcon /></IconButton></Stack></Paper></Grid>)}</Grid>
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 2 }}>{categories.map(c => <Chip key={c} label={c} clickable color={category === c ? 'primary' : 'default'} variant={category === c ? 'filled' : 'outlined'} onClick={() => setCategory(c)} />)}</Stack>
+          <Grid container spacing={1.5}>{filtered.map(p => <Grid key={p.id} size={{ xs: 6, sm: 4 }}><Paper variant="outlined" sx={{ p: 1.5, height: '100%' }}><Box component="img" src={p.image} alt={p.name} loading="lazy" sx={{height:112,width:"100%",objectFit:"cover",borderRadius:2,bgcolor:p.color,mb:1}} /><Typography fontWeight={750} fontSize={13}>{p.name}</Typography><Typography color="text.secondary" variant="caption">{p.category} · {p.sku}</Typography><Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mt: 1 }}><Typography fontWeight={800}>{money(p.price)}</Typography><IconButton size="small" color="primary" onClick={() => add(p)} aria-label={`Add ${p.name}`}><AddRoundedIcon /></IconButton></Stack></Paper></Grid>)}</Grid>
           {!filtered.length && <Typography color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>No products match your search.</Typography>}
         </CardContent></Card>
       </Grid>

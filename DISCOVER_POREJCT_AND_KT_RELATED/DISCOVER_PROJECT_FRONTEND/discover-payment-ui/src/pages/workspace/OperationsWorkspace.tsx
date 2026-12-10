@@ -107,8 +107,12 @@ function JsonResponse({value}:{value:any}) { return <Paper elevation={0} sx={{p:
 
 export default function OperationsWorkspace({kind}:{kind:Kind}) {
   const cfg = configs[kind] || configs.acquirer;
+  const role = sessionStorage.getItem('discover_role') || '';
+  const availableTabs = kind === 'admin' && role === 'OPERATIONS'
+    ? cfg.tabs.filter(item => item.label !== 'Users')
+    : cfg.tabs;
   const [tab,setTab] = useState(0);
-  const current = cfg.tabs[Math.min(tab,cfg.tabs.length-1)] || cfg.tabs[0];
+  const current = availableTabs[Math.min(tab,availableTabs.length-1)] || availableTabs[0];
   const [data,setData] = useState<Record<string,any>[]>([]);
   const [loading,setLoading] = useState(false);
   const [error,setError] = useState('');
@@ -227,13 +231,13 @@ export default function OperationsWorkspace({kind}:{kind:Kind}) {
       <Box className="workspace-hero-copy"><Typography className="eyebrow">{cfg.eyebrow}</Typography><Typography variant="h4" fontWeight={900}>{cfg.title}</Typography><Typography className="hero-subtitle">{cfg.subtitle}</Typography><Stack direction="row" gap={1} mt={2} flexWrap="wrap"><Chip icon={<ShieldCheck size={14}/>} label="Local Spring Boot integration" size="small"/><Chip icon={<Activity size={14}/>} label="Educational payment lab" size="small"/></Stack></Box>
       <Box className="workspace-hero-product"><img src={cfg.image} alt="Payment technology hardware and commerce workspace"/><Box className="hero-product-shade"/></Box>
     </Box>
-    <Grid container spacing={1.5}>
-      <Grid size={{xs: 12, sm: 4}}><Metric label="ACTIVE WORKSPACE" value={cfg.title} icon={<Waypoints size={18}/>} tint="#eaf0fb"/></Grid>
-      <Grid size={{xs: 12, sm: 4}}><Metric label="VISIBLE RECORDS" value={String(data.length)} icon={<FileText size={18}/>} tint="#fff0e8"/></Grid>
-      <Grid size={{xs: 12, sm: 4}}><Metric label="CONNECTION STATUS" value={error?'Needs attention':'Ready to connect'} icon={error?<CircleAlert size={18}/>:<CheckCircle2 size={18}/>} tint="#e7f6ef"/></Grid>
-    </Grid>
+    <Box className="workspace-metrics-grid">
+      <Metric label="ACTIVE WORKSPACE" value={cfg.title} icon={<Waypoints size={18}/>} tint="#eaf0fb"/>
+      <Metric label="VISIBLE RECORDS" value={String(data.length)} icon={<FileText size={18}/>} tint="#fff0e8"/>
+      <Metric label="CONNECTION STATUS" value={error?'Needs attention':'Ready to connect'} icon={error?<CircleAlert size={18}/>:<CheckCircle2 size={18}/>} tint="#e7f6ef"/>
+    </Box>
     <Paper elevation={0} className="workspace-panel">
-      <Box className="workspace-tabs"><Tabs value={tab} onChange={(_,v)=>setTab(v)} variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile>{cfg.tabs.map(t=><Tab key={t.label} label={t.label}/>)}</Tabs></Box>
+      <Box className="workspace-tabs"><Tabs value={tab} onChange={(_,v)=>setTab(v)} variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile>{availableTabs.map(t=><Tab key={t.label} label={t.label}/>)}</Tabs></Box>
       <Box p={{xs:1.5,md:2.5}}>
         <Stack direction={{xs:'column',md:'row'}} alignItems={{md:'center'}} justifyContent="space-between" gap={1.5} mb={2}>
           <Box><Typography fontWeight={900} fontSize={19}>{current.label}</Typography><Typography color="text.secondary" fontSize={12}>{current.description}</Typography></Box>

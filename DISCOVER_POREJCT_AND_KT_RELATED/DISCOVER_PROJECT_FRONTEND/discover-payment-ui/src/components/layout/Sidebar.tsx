@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Drawer, List, ListItemButton, ListItemIcon, ListItemText, Box, Typography, Divider, useMediaQuery } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { NavLink } from 'react-router-dom';
@@ -12,13 +13,13 @@ import AdminPanelSettingsRoundedIcon from '@mui/icons-material/AdminPanelSetting
 export const drawerWidth = 264;
 
 const items = [
-  { label: 'Overview', path: '/', icon: <DashboardRoundedIcon /> },
-  { label: 'POS Terminal', path: '/pos', icon: <PointOfSaleRoundedIcon /> },
-  { label: 'Merchant Portal', path: '/merchant', icon: <StorefrontRoundedIcon /> },
-  { label: 'Acquirer & Gateway', path: '/acquirer', icon: <AccountBalanceRoundedIcon /> },
-  { label: 'Network Simulator', path: '/network', icon: <HubRoundedIcon /> },
-  { label: 'Issuer Simulator', path: '/issuer', icon: <CreditCardRoundedIcon /> },
-  { label: 'Admin & Operations', path: '/admin', icon: <AdminPanelSettingsRoundedIcon /> },
+  { label: 'Overview', path: '/', icon: <DashboardRoundedIcon />, roles: ['ADMIN', 'OPERATIONS', 'MERCHANT', ''] },
+  { label: 'POS Terminal', path: '/pos', icon: <PointOfSaleRoundedIcon />, roles: ['ADMIN', 'MERCHANT', ''] },
+  { label: 'Merchant Portal', path: '/merchant', icon: <StorefrontRoundedIcon />, roles: ['ADMIN', 'MERCHANT', ''] },
+  { label: 'Acquirer & Gateway', path: '/acquirer', icon: <AccountBalanceRoundedIcon />, roles: ['ADMIN'] },
+  { label: 'Network Simulator', path: '/network', icon: <HubRoundedIcon />, roles: ['ADMIN'] },
+  { label: 'Issuer Simulator', path: '/issuer', icon: <CreditCardRoundedIcon />, roles: ['ADMIN'] },
+  { label: 'Admin & Operations', path: '/admin', icon: <AdminPanelSettingsRoundedIcon />, roles: ['ADMIN', 'OPERATIONS'] },
 ];
 
 interface SidebarProps { mobileOpen: boolean; onClose: () => void; }
@@ -26,6 +27,19 @@ interface SidebarProps { mobileOpen: boolean; onClose: () => void; }
 export default function Sidebar({ mobileOpen, onClose }: SidebarProps) {
   const theme = useTheme();
   const isDesktop = useMediaQuery(theme.breakpoints.up('md'));
+  const [role, setRole] = useState(sessionStorage.getItem('discover_role') || '');
+
+  useEffect(() => {
+    const refreshRole = () => setRole(sessionStorage.getItem('discover_role') || '');
+    window.addEventListener('discover-auth-changed', refreshRole);
+    window.addEventListener('storage', refreshRole);
+    return () => {
+      window.removeEventListener('discover-auth-changed', refreshRole);
+      window.removeEventListener('storage', refreshRole);
+    };
+  }, []);
+
+  const visibleItems = items.filter(item => item.roles.includes(role));
   const content = (
     <Box sx={{ height: '100%', bgcolor: '#FFFFFF', color: '#17243A', display: 'flex', flexDirection: 'column' }}>
       <Box sx={{ px: 2.5, py: 2.7 }}>
@@ -38,9 +52,11 @@ export default function Sidebar({ mobileOpen, onClose }: SidebarProps) {
         </Box>
       </Box>
       <Divider sx={{ borderColor: '#F0E8E2' }} />
-      <Typography sx={{ px: 2.5, pt: 2.5, pb: 1, color: '#A0A8B5', fontSize: 10, fontWeight: 800, letterSpacing: 1.4 }}>WORKSPACE</Typography>
+      <Typography sx={{ px: 2.5, pt: 2.5, pb: 1, color: '#A0A8B5', fontSize: 10, fontWeight: 800, letterSpacing: 1.4 }}>
+        {role === 'ADMIN' ? 'ADMIN WORKSPACE' : role === 'OPERATIONS' ? 'OPERATIONS WORKSPACE' : role === 'MERCHANT' ? 'MERCHANT WORKSPACE' : 'WORKSPACE'}
+      </Typography>
       <List sx={{ px: 1.2, py: 0 }}>
-        {items.map((item) => (
+        {visibleItems.map((item) => (
           <ListItemButton key={item.path} component={NavLink} to={item.path} onClick={onClose}
             sx={{ mb: .5, borderRadius: 2, color: '#536176', '& .MuiListItemIcon-root': { color: 'inherit', minWidth: 38 }, '&.active': { bgcolor: '#FFF0E9', color: '#D9572B', '& .MuiListItemIcon-root': { color: '#F36F3D' } }, '&:hover': { bgcolor: '#FFF7F3' } }}>
             <ListItemIcon>{item.icon}</ListItemIcon>
@@ -60,7 +76,7 @@ export default function Sidebar({ mobileOpen, onClose }: SidebarProps) {
   return (
     <Drawer variant={isDesktop ? 'permanent' : 'temporary'} open={isDesktop || mobileOpen} onClose={onClose}
       ModalProps={{ keepMounted: true }}
-      sx={{ width: { md: drawerWidth }, flexShrink: 0, '& .MuiDrawer-paper': { width: drawerWidth, boxSizing: 'border-box', border: 0 } }}>
+      sx={{ width: { md: drawerWidth }, flexShrink: 0, '& .MuiDrawer-paper': { width: drawerWidth, maxWidth: '85vw', boxSizing: 'border-box', border: 0 } }}>
       {content}
     </Drawer>
   );

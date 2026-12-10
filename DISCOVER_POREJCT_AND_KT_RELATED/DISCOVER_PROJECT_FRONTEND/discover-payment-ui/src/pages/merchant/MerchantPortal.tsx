@@ -39,7 +39,13 @@ function asRows(value: unknown): Row[] {
 }
 function display(value: unknown): string {
   if (value === null || value === undefined || value === '') return '—';
-  if (typeof value === 'object') return JSON.stringify(value);
+  if (typeof value === 'object') {
+    const obj = asObject(value);
+    const preferred = ['displayName', 'storeName', 'terminalName', 'merchantCode', 'storeCode', 'terminalCode', 'city', 'status'];
+    const summary = preferred.filter(key => obj[key] !== undefined && obj[key] !== null)
+      .map(key => `${titleCase(key)}: ${String(obj[key])}`).join(' · ');
+    return summary || 'Details available';
+  }
   return String(value);
 }
 function titleCase(value: string) {
@@ -161,8 +167,8 @@ export default function MerchantPortal() {
         <Grid size={{ xs: 12, sm: 6, lg: 3 }}><Metric label="Approved" value={display(dashboard.approvedCount ?? '—')} icon={<PointOfSaleRoundedIcon />} /></Grid>
       </Grid>
       <Card><CardContent>
-        <Typography variant="h6">Backend dashboard response</Typography>
-        <Typography color="text.secondary" fontSize={12} sx={{ mb: 1 }}>Values below are the fields actually returned by the merchant dashboard endpoint.</Typography>
+        <Typography variant="h6">Business performance overview</Typography>
+        <Typography color="text.secondary" fontSize={12} sx={{ mb: 1 }}>A live summary of the activity recorded for your merchant account.</Typography>
         {metrics.length ? <Grid container spacing={1.5}>{metrics.map(([key, value]) => <Grid key={key} size={{ xs: 12, sm: 6, md: 4 }}><Paper variant="outlined" sx={{ p: 1.5 }}><Typography color="text.secondary" fontSize={11}>{titleCase(key)}</Typography><Typography fontWeight={700}>{display(value)}</Typography></Paper></Grid>)}</Grid> : <Typography color="text.secondary" fontSize={13}>No dashboard data returned yet. Check the backend response or refresh.</Typography>}
       </CardContent></Card>
     </>}
@@ -184,7 +190,7 @@ export default function MerchantPortal() {
     </CardContent></Card>}
     {['settlements', 'stores', 'terminals', 'profile'].includes(section) && <Card><CardContent>
       <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
-        <Box><Typography variant="h6">{titleCase(section)}</Typography><Typography color="text.secondary" fontSize={12}>Data returned by the merchant portal API</Typography></Box>
+        <Box><Typography variant="h6">{titleCase(section)}</Typography><Typography color="text.secondary" fontSize={12}>Business information linked to your merchant account</Typography></Box>
         {section === 'settlements' && <Button startIcon={<DownloadRoundedIcon />} onClick={handleExport} disabled={busy}>Export transactions CSV</Button>}
       </Stack>
       {section === 'profile' ? <DataTable rows={[asObject(current)]} /> : <DataTable rows={rows} />}
@@ -199,11 +205,11 @@ function LinearLoading() {
 
 function DataTable({ rows }: { rows: Row[] }) {
   if (!rows.length) return <Alert severity="info">No records were returned for this section yet.</Alert>;
-  const columns = Object.keys(rows[0]).slice(0, 9);
+  const columns = Object.keys(rows[0]).filter(key => !['createdAt'].includes(key)).slice(0, 8);
   return <Box sx={{ overflowX: 'auto' }}>
-    <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse', minWidth: 650 }}>
-      <Box component="thead"><Box component="tr">{columns.map(key => <Box component="th" key={key} sx={{ textAlign: 'left', p: 1.2, borderBottom: '1px solid #E7ECF3', color: 'text.secondary', fontSize: 11, whiteSpace: 'nowrap' }}>{titleCase(key)}</Box>)}</Box></Box>
-      <Box component="tbody">{rows.map((row, index) => <Box component="tr" key={String(row.id ?? row.transactionId ?? row.batchId ?? index)}>{columns.map(key => <Box component="td" key={key} sx={{ p: 1.2, borderBottom: '1px solid #EEF1F5', fontSize: 12, verticalAlign: 'top', maxWidth: 260, overflowWrap: 'anywhere' }}>{display(row[key])}</Box>)}</Box>)}</Box>
+    <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse', minWidth: 520 }}>
+      <Box component="thead"><Box component="tr">{columns.map(key => <Box component="th" key={key} sx={{ textAlign: 'left', p: 1.2, borderBottom: '1px solid #E7ECF3', color: 'text.secondary', fontSize: 11, whiteSpace: 'nowrap', bgcolor: '#F7F9FC', fontWeight: 800 }}>{titleCase(key)}</Box>)}</Box></Box>
+      <Box component="tbody">{rows.map((row, index) => <Box component="tr" key={String(row.id ?? row.transactionId ?? row.batchId ?? index)}>{columns.map(key => <Box component="td" key={key} sx={{ p: 1.2, borderBottom: '1px solid #EEF1F5', fontSize: 12, verticalAlign: 'middle', maxWidth: 300, overflowWrap: 'anywhere', color: 'text.primary' }}>{display(row[key])}</Box>)}</Box>)}</Box>
     </Box>
   </Box>;
 }

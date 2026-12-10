@@ -16,6 +16,7 @@ export function setAccessToken(token: string | null) {
     sessionStorage.removeItem('discover_access_token');
     sessionStorage.removeItem('discover_username');
     sessionStorage.removeItem('discover_role');
+    window.dispatchEvent(new Event('discover-auth-changed'));
   }
 }
 

@@ -71,3 +71,49 @@ body{background:linear-gradient(180deg,#fffaf7 0%,#f8f9fc 56%,#fff 100%)}
 .pos-product-image{height:108px;width:100%;object-fit:cover;border-radius:12px}
 @media(max-width:760px){.ecommerce-workspace-hero{padding:22px!important}.workspace-hero-product{display:none}}
 .dashboard-hero{background-image:url('/images/payment-hardware-showcase.png')!important;background-position:center 54%!important}
+
+
+/* Responsive workspace hardening: prevent compressed cards and horizontal page overflow. */
+html, body, #root { width: 100%; max-width: 100%; overflow-x: hidden; }
+#root, main, .workspace-page, .dashboard-page { min-width: 0; }
+.workspace-page { width: 100%; }
+.workspace-hero { min-width: 0; gap: 20px; }
+.workspace-hero-copy { min-width: 0; overflow-wrap: anywhere; }
+.workspace-hero-product { min-width: 0; flex: 0 1 36%; }
+.workspace-panel { width: 100%; min-width: 0; }
+.workspace-tabs { min-width: 0; max-width: 100%; overflow: hidden; }
+.workspace-tabs .MuiTabs-root { max-width: 100%; min-width: 0; }
+.workspace-tabs .MuiTabs-scroller { overflow-x: auto !important; }
+.workspace-page .MuiPaper-root,
+.workspace-page .MuiGrid-root,
+.workspace-page .MuiGrid-item { min-width: 0; }
+.workspace-page .MuiTableContainer-root { max-width: 100%; overflow-x: auto; }
+.workspace-page pre { max-width: 100%; overflow-x: auto; overflow-wrap: anywhere; }
+.workspace-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+.workspace-metrics-grid > * { min-width: 0; }
+.workspace-metrics-grid .MuiTypography-root { overflow-wrap: anywhere; }
+.workspace-page .MuiTextField-root { max-width: 100%; }
+@media (max-width: 1100px) {
+  .workspace-metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .workspace-metrics-grid { grid-template-columns: 1fr; }
+  .workspace-hero { flex-direction: column; align-items: flex-start; }
+  .workspace-hero-product { display: none; }
+  .workspace-tabs .MuiTab-root { min-width: max-content; padding-inline: 12px; }
+  .dashboard-page > .MuiGrid-root { min-width: 0; }
+}
+@media (max-width: 480px) {
+  .workspace-hero { padding: 20px !important; }
+  .workspace-panel > .MuiBox-root { padding: 12px !important; }
+  .workspace-page .MuiButton-root { max-width: 100%; }
+}
+
+/* Restaurant-specific hero artwork for the MCC 5812 merchant experience. */
+.restaurant-pos-hero{background-image:linear-gradient(90deg,rgba(35,24,18,.88),rgba(35,24,18,.38)),url('https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=1600&auto=format&fit=crop&q=85')!important;background-position:center 55%!important;background-size:cover!important}
