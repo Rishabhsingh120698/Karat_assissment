@@ -33,6 +33,21 @@ export type LoginResponse = {
   role: string;
 };
 
+export type MerchantPosTerminal = {
+  terminalId: number;
+  terminalCode: string;
+  terminalName: string;
+  terminalType: string;
+  status: string;
+  storeId: number;
+  storeName: string;
+};
+
+export async function getMerchantPosTerminals() {
+  const { data } = await api.get<MerchantPosTerminal[]>('/api/merchant-portal/pos-terminals');
+  return data;
+}
+
 export type PosShift = {
   shiftId: number;
   merchantCode: string;

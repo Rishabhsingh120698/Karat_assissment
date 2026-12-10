@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Alert, Box, Button, Card, CardContent, Chip, Dialog, DialogActions,
+  Alert, Box, Button, Card, CardContent, Chip, Dialog, DialogActions, MenuItem,
   DialogContent, DialogTitle, Divider, Grid, IconButton, Paper, Snackbar,
   Stack, TextField, Typography,
 } from '@mui/material';
@@ -13,9 +13,9 @@ import ReceiptLongRoundedIcon from '@mui/icons-material/ReceiptLongRounded';
 import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
 import {
   api, capturePayment, createCardPayment, createCashSale, checkRefundEligibility, createRefund, errorMessage,
-  getActiveShift, getPaymentHistory, login, setAccessToken,
+  getActiveShift, getMerchantPosTerminals, getPaymentHistory, login, setAccessToken,
 } from '../../services/posApi';
-import type { CashSale, LoginResponse, PosPayment, PosShift } from '../../services/posApi';
+import type { CashSale, LoginResponse, MerchantPosTerminal, PosPayment, PosShift } from '../../services/posApi';
 
 type Product = { id: number; name: string; category: string; price: number; sku: string; color: string; image: string };
 type CartLine = { product: Product; quantity: number };
@@ -57,6 +57,7 @@ export default function POSTerminal() {
   const [user, setUser] = useState<LoginResponse | null>(null);
   const [merchantProfile, setMerchantProfile] = useState<{ merchantId: number; merchantCode: string; displayName: string; mcc: string } | null>(null);
   const [shift, setShift] = useState<PosShift | null>(null);
+  const [merchantTerminals, setMerchantTerminals] = useState<MerchantPosTerminal[]>([]);
   const [payments, setPayments] = useState<PosPayment[]>([]);
   const [cashSales, setCashSales] = useState<CashSale[]>([]);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
@@ -65,7 +66,7 @@ export default function POSTerminal() {
   const [error, setError] = useState('');
   const [shiftDialog, setShiftDialog] = useState(false);
   const [closeShiftDialog, setCloseShiftDialog] = useState(false);
-  const [terminalCodeInput, setTerminalCodeInput] = useState('POS-PUNE-001');
+  const [terminalCodeInput, setTerminalCodeInput] = useState('');
   const [openingCashInput, setOpeningCashInput] = useState('500');
   const [shiftNote, setShiftNote] = useState('');
   const [declaredCashInput, setDeclaredCashInput] = useState('');
@@ -82,10 +83,23 @@ export default function POSTerminal() {
   const categories = ['All', ...Array.from(new Set(catalogue.map(p => p.category)))];
   const filtered = catalogue.filter(p => (category === 'All' || p.category === category) && `${p.name} ${p.sku}`.toLowerCase().includes(search.toLowerCase()));
 
+  async function refreshMerchantTerminals() {
+    try {
+      const terminals = await getMerchantPosTerminals();
+      setMerchantTerminals(terminals);
+      setTerminalCodeInput(current => current && terminals.some(t => t.terminalCode === current) ? current : (terminals[0]?.terminalCode || ''));
+    } catch (e) {
+      setMerchantTerminals([]);
+      setTerminalCodeInput('');
+      setError(errorMessage(e));
+    }
+  }
+
   async function refreshBackend() {
     setError('');
+    if (sessionStorage.getItem('discover_access_token')) void refreshMerchantTerminals();
     try { const active = await getActiveShift(); setShift(active); }
-    catch (e) { setShift(null); setError(`Active shift: ${errorMessage(e)}`); }
+    catch (e: any) { setShift(null); if (e?.response?.status !== 404) setError(`Active shift: ${errorMessage(e)}`); }
     try { const history = await getPaymentHistory(); setPayments(history); }
     catch (e) { setError(old => old ? `${old} · Transaction history: ${errorMessage(e)}` : errorMessage(e)); }
   }
@@ -97,7 +111,7 @@ export default function POSTerminal() {
         .then(({ data }) => {
           setUser({ tokenType: 'Bearer', accessToken: token, expiresInSeconds: 0, userId: data.userId, username: data.username, email: data.email, role: data.role });
           void refreshBackend();
-          void api.get('/api/merchant-portal/profile').then(({ data }) => setMerchantProfile(data)).catch(() => setMerchantProfile(null));
+          void api.get('/api/merchant-portal/profile').then(({ data }) => { setMerchantProfile(data); void refreshMerchantTerminals(); }).catch(() => { setMerchantProfile(null); setMerchantTerminals([]); });
         })
         .catch(() => { setAccessToken(null); setUser(null); });
     }
@@ -116,7 +130,7 @@ export default function POSTerminal() {
       const result = await login(loginUser.trim(), loginPassword);
       if (result.role !== 'MERCHANT' && result.role !== 'ADMIN') throw new Error(`POS access requires MERCHANT or ADMIN role. Received ${result.role}.`);
       setUser(result); setLoginPassword('');
-      try { const { data } = await api.get('/api/merchant-portal/profile'); setMerchantProfile(data); } catch { setMerchantProfile(null); }
+      try { const { data } = await api.get('/api/merchant-portal/profile'); setMerchantProfile(data); await refreshMerchantTerminals(); } catch { setMerchantProfile(null); setMerchantTerminals([]); }
       await refreshBackend();
       setSnack(`Signed in as ${result.username}`);
     } catch (e) { setError(errorMessage(e)); }
@@ -160,6 +174,7 @@ export default function POSTerminal() {
   }
 
   async function openShift() {
+    if (!terminalCodeInput) { setError('No active POS terminal is assigned to this merchant. Provision a terminal under one of the merchant stores first.'); return; }
     setBusy(true); setError('');
     try { const { data } = await api.post<PosShift>('/api/pos/shifts/open', { terminalCode: terminalCodeInput.trim(), openingCash: Number(openingCashInput), currencyCode: 'INR', openingNote: shiftNote }); setShift(data); setShiftDialog(false); setSnack(`Shift #${data.shiftId} opened.`); }
     catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
@@ -252,7 +267,7 @@ export default function POSTerminal() {
       {payments.length === 0 ? <Typography color="text.secondary" variant="body2">No card transactions returned by the backend.</Typography> : <Stack divider={<Divider flexItem />} spacing={1.2}>{payments.map(p => <Stack key={p.posPaymentId} direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}><Box sx={{ flex: 1 }}><Typography fontWeight={750}>{p.transactionReference} · #{p.posPaymentId}</Typography><Typography variant="caption" color="text.secondary">{p.createdAt} · {p.terminalCode}</Typography></Box><Typography fontWeight={800}>{money(Number(p.amount))}</Typography><Chip size="small" label={p.status} color={p.status === 'AUTHORIZED' || p.status === 'CAPTURED' ? 'success' : p.status === 'DECLINED' ? 'error' : 'default'} />{p.status === 'AUTHORIZED' && <Button size="small" disabled={busy} onClick={() => handleCapture(p)}>Capture</Button>}{(p.status === 'CAPTURED' || p.status === 'SETTLED') && <Button size="small" color="warning" disabled={busy} onClick={() => beginRefund(p)}>Refund</Button>}</Stack>)}</Stack>}
       {cashSales.length > 0 && <><Divider sx={{ my: 2 }}/><Typography variant="subtitle1">Cash sales created this session</Typography>{cashSales.map(c => <Typography key={c.cashSaleId} variant="body2">{c.transactionReference} · {money(Number(c.saleAmount))} · Change {money(Number(c.changeDue))} · {c.status}</Typography>)}</>}
     </CardContent></Card>
-    <Dialog open={shiftDialog} onClose={()=>setShiftDialog(false)} fullWidth maxWidth="xs"><DialogTitle>Open POS shift</DialogTitle><DialogContent dividers><Stack spacing={2} sx={{pt:1}}><TextField label="Terminal code" value={terminalCodeInput} onChange={e=>setTerminalCodeInput(e.target.value)}/><TextField label="Opening cash (INR)" type="number" value={openingCashInput} onChange={e=>setOpeningCashInput(e.target.value)}/><TextField label="Opening note" value={shiftNote} onChange={e=>setShiftNote(e.target.value)}/><Alert severity="info">The backend validates that this terminal is active and belongs to your merchant account.</Alert></Stack></DialogContent><DialogActions><Button onClick={()=>setShiftDialog(false)}>Cancel</Button><Button variant="contained" disabled={busy||!terminalCodeInput.trim()} onClick={openShift}>Open shift</Button></DialogActions></Dialog>
+    <Dialog open={shiftDialog} onClose={()=>setShiftDialog(false)} fullWidth maxWidth="xs"><DialogTitle>Open POS shift</DialogTitle><DialogContent dividers><Stack spacing={2} sx={{pt:1}}><TextField select label="POS terminal" value={terminalCodeInput} onChange={e=>setTerminalCodeInput(e.target.value)}>{merchantTerminals.map(t=><MenuItem key={t.terminalId} value={t.terminalCode}>{t.terminalName} · {t.terminalCode} · {t.storeName}</MenuItem>)}</TextField><TextField label="Opening cash (INR)" type="number" value={openingCashInput} onChange={e=>setOpeningCashInput(e.target.value)}/><TextField label="Opening note" value={shiftNote} onChange={e=>setShiftNote(e.target.value)}/><Alert severity={merchantTerminals.length ? "info" : "warning"}>{merchantTerminals.length ? "Choose an active terminal assigned to this merchant. The backend verifies its merchant/store ownership." : "No active terminals are assigned to this merchant yet. Ask an administrator to provision a terminal under one of your stores."}</Alert></Stack></DialogContent><DialogActions><Button onClick={()=>setShiftDialog(false)}>Cancel</Button><Button variant="contained" disabled={busy||!terminalCodeInput.trim()||merchantTerminals.length===0} onClick={openShift}>Open shift</Button></DialogActions></Dialog>
     <Dialog open={closeShiftDialog} onClose={()=>setCloseShiftDialog(false)} fullWidth maxWidth="xs"><DialogTitle>Close POS shift</DialogTitle><DialogContent dividers><Stack spacing={2} sx={{pt:1}}><Alert severity="info">Expected closing cash: {money(Number(shift?.expectedClosingCash||0))}</Alert><TextField label="Declared closing cash (INR)" type="number" value={declaredCashInput} onChange={e=>setDeclaredCashInput(e.target.value)}/><TextField label="Closing note" value={shiftNote} onChange={e=>setShiftNote(e.target.value)}/></Stack></DialogContent><DialogActions><Button onClick={()=>setCloseShiftDialog(false)}>Cancel</Button><Button variant="contained" color="warning" disabled={busy} onClick={closeShift}>Confirm close</Button></DialogActions></Dialog>
     <Dialog open={Boolean(refundPayment)} onClose={()=>setRefundPayment(null)} fullWidth maxWidth="xs"><DialogTitle>Refund captured payment</DialogTitle><DialogContent dividers><Stack spacing={2} sx={{pt:1}}><Alert severity="info">{refundEligibility?JSON.stringify(refundEligibility):'Checking refund eligibility…'}</Alert><TextField label="Refund amount" type="number" value={refundAmount} onChange={e=>setRefundAmount(e.target.value)}/><TextField label="Refund reason" value={refundReason} onChange={e=>setRefundReason(e.target.value)}/></Stack></DialogContent><DialogActions><Button onClick={()=>setRefundPayment(null)}>Cancel</Button><Button variant="contained" color="warning" disabled={busy||Number(refundAmount)<=0} onClick={submitRefund}>Submit refund</Button></DialogActions></Dialog>
     <Dialog open={Boolean(receipt)} onClose={() => setReceipt(null)} fullWidth maxWidth="xs"><DialogTitle>Backend payment receipt</DialogTitle><DialogContent dividers>{receipt && <Stack spacing={1.2}><Typography variant="h5" fontWeight={850} textAlign="center">{receipt.status}</Typography><Typography textAlign="center" color="text.secondary">Discover Payment Simulator</Typography><Divider/><Stack direction="row" justifyContent="space-between"><Typography color="text.secondary">Backend ID</Typography><Typography fontWeight={700}>{receipt.id}</Typography></Stack><Stack direction="row" justifyContent="space-between"><Typography color="text.secondary">Date</Typography><Typography>{receipt.time}</Typography></Stack><Stack direction="row" justifyContent="space-between"><Typography color="text.secondary">Payment</Typography><Typography>{receipt.method}</Typography></Stack><Stack direction="row" justifyContent="space-between"><Typography color="text.secondary">Amount</Typography><Typography fontWeight={850}>{money(receipt.amount)}</Typography></Stack><Typography variant="caption" color="text.secondary">{receipt.detail}</Typography><Alert severity="info">This receipt reflects the response returned by your local Spring Boot backend.</Alert></Stack>}</DialogContent><DialogActions><Button onClick={() => window.print()} startIcon={<ReceiptLongRoundedIcon />}>Print</Button><Button variant="contained" onClick={() => setReceipt(null)}>Done</Button></DialogActions></Dialog>

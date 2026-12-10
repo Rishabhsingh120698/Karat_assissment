@@ -41,10 +41,21 @@ public class MerchantPortalService {
   mapping.setUsername(user.getUsername());mapping.setMerchantId(merchant.getMerchantId());mapping.setStatus("ACTIVE");mapping=mappings.save(mapping);
   return mapResponse(mapping,merchant);
  }
+ @Transactional(readOnly=true)
+ public List<MerchantUserMappingResponse> allMappings(){
+  return mappings.findAll().stream().map(m -> mapResponse(m, merchant(m.getMerchantId()))).collect(Collectors.toList());
+ }
  @Transactional(readOnly=true) public MerchantUserMappingResponse mappingFor(String username){MerchantUserMapping m=activeMapping(username);Merchant merchant=merchant(m.getMerchantId());return mapResponse(m,merchant);}
  @Transactional(readOnly=true) public MerchantProfileResponse profile(String username){Merchant m=currentMerchant(username);return new MerchantProfileResponse(m.getMerchantId(),m.getMerchantCode(),m.getLegalName(),m.getDisplayName(),m.getMcc(),m.getStatus(),m.getCreatedAt());}
  @Transactional(readOnly=true) public List<MerchantStore> stores(String username){return stores.findByMerchant_MerchantId(currentMerchant(username).getMerchantId());}
  @Transactional(readOnly=true) public List<PosTerminal> terminals(String username){Long merchantId=currentMerchant(username).getMerchantId();return terminals.findByStore_Merchant_MerchantId(merchantId);}
+ @Transactional(readOnly=true) public List<MerchantTerminalOptionResponse> terminalOptions(String username){
+  Long merchantId=currentMerchant(username).getMerchantId();
+  return terminals.findByStore_Merchant_MerchantId(merchantId).stream()
+   .filter(t -> "ACTIVE".equals(t.getStatus()))
+   .map(t -> new MerchantTerminalOptionResponse(t.getTerminalId(),t.getTerminalCode(),t.getTerminalName(),t.getTerminalType(),t.getStatus(),t.getStore().getStoreId(),t.getStore().getStoreName()))
+   .collect(Collectors.toList());
+ }
  @Transactional(readOnly=true) public Page<AuthorizationTransaction> transactions(String username,int page,int size,LocalDateTime from,LocalDateTime to){String code=currentMerchant(username).getMerchantCode();Pageable p=PageRequest.of(page,size,Sort.by(Sort.Direction.DESC,"processedAt"));if(from!=null&&to!=null)return authorizations.findByMerchantIdAndProcessedAtBetween(code,from,to,p);return authorizations.findByMerchantId(code,p);}
  @Transactional(readOnly=true) public Page<PaymentRefund> refunds(String username,int page,int size){String code=currentMerchant(username).getMerchantCode();return refunds.findMerchantRefunds(code,PageRequest.of(page,size,Sort.by(Sort.Direction.DESC,"createdAt")));}
  @Transactional(readOnly=true) public List<SettlementBatch> settlements(String username){return batches.findByMerchantCodeOrderByCreatedAtDesc(currentMerchant(username).getMerchantCode());}

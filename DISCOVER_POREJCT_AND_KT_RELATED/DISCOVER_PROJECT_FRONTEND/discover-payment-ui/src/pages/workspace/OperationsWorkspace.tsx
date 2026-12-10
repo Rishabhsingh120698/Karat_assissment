@@ -13,7 +13,7 @@ import { api, errorMessage } from '../../services/posApi';
 
 type Kind = 'acquirer' | 'network' | 'issuer' | 'admin';
 type Field = { key: string; label?: string; type?: string; options?: string[]; required?: boolean; helper?: string };
-type TabDef = { label: string; endpoint: string; method?: 'GET' | 'POST'; description: string; action?: string; fields?: Field[]; mode?: 'iso' | 'gateway' | 'auth' | 'reconcile' | 'detail' | 'de-reference' | 'review-actions' | 'dispute-actions' | 'settlement-complete' };
+type TabDef = { label: string; endpoint: string; method?: 'GET' | 'POST'; description: string; action?: string; fields?: Field[]; mode?: 'iso' | 'gateway' | 'auth' | 'reconcile' | 'detail' | 'de-reference' | 'review-actions' | 'dispute-actions' | 'settlement-complete' | 'merchant-mappings' };
 const F = (key: string, type = 'text', label?: string, helper?: string): Field => ({ key, type, label, helper });
 const configs: Record<Kind, { eyebrow: string; title: string; subtitle: string; accent: string; image: string; tabs: TabDef[] }> = {
   acquirer: {
@@ -64,6 +64,7 @@ const configs: Record<Kind, { eyebrow: string; title: string; subtitle: string; 
       { label: 'Complete settlement', endpoint: '', method: 'POST', description: 'Complete an existing settlement batch after reviewing its records.', mode: 'settlement-complete' },
       { label: 'Reconciliation', endpoint: '/api/reconciliation/runs', description: 'Run a reconciliation for a settlement batch.', action: 'Run reconciliation', fields: [F('settlementBatchId','number')], mode: 'reconcile' },
       { label: 'Users', endpoint: '/api/admin/users', description: 'Application users and assigned roles.', action: 'Create user', fields: [F('username'),F('email','email'),F('password','password'),{key:'role',options:['ADMIN','OPERATIONS','MERCHANT']}] },
+      { label: 'Merchant mappings', endpoint: '/api/admin/merchant-users', description: 'Assign enabled MERCHANT application users to merchant businesses without editing MySQL.', mode: 'merchant-mappings' },
     ]
   }
 };
@@ -109,7 +110,7 @@ export default function OperationsWorkspace({kind}:{kind:Kind}) {
   const cfg = configs[kind] || configs.acquirer;
   const role = sessionStorage.getItem('discover_role') || '';
   const availableTabs = kind === 'admin' && role === 'OPERATIONS'
-    ? cfg.tabs.filter(item => item.label !== 'Users')
+    ? cfg.tabs.filter(item => item.label !== 'Users' && item.label !== 'Merchant mappings')
     : cfg.tabs;
   const [tab,setTab] = useState(0);
   const current = availableTabs[Math.min(tab,availableTabs.length-1)] || availableTabs[0];
@@ -128,6 +129,11 @@ export default function OperationsWorkspace({kind}:{kind:Kind}) {
   const [merchantId,setMerchantId] = useState('1');
   const [accountId,setAccountId] = useState('1');
   const [storeId,setStoreId] = useState('1');
+  const [mappingUsers,setMappingUsers] = useState<any[]>([]);
+  const [mappingMerchants,setMappingMerchants] = useState<any[]>([]);
+  const [mappingUsername,setMappingUsername] = useState('');
+  const [mappingMerchantCode,setMappingMerchantCode] = useState('');
+  const [mappingBusy,setMappingBusy] = useState(false);
   const special = Boolean(current.mode && current.mode !== 'reconcile');
   const postOnly = current.method === 'POST';
   const safeEndpoint = current.endpoint.replace('{merchantId}',merchantId || '1').replace('{storeId}',storeId || '1').replace('{accountId}',accountId || '1');
@@ -156,6 +162,37 @@ export default function OperationsWorkspace({kind}:{kind:Kind}) {
     }
     if (!postOnly && current.mode !== 'auth' && current.mode !== 'iso' && current.mode !== 'gateway' && current.mode !== 'de-reference' && current.mode !== 'review-actions' && current.mode !== 'dispute-actions' && current.mode !== 'settlement-complete' && current.label !== 'Stores' && current.label !== 'POS terminals') void load();
   }, [current.endpoint, current.label, current.mode, postOnly, load]);
+
+  useEffect(() => {
+    if (current.mode !== 'merchant-mappings') return;
+    let cancelled = false;
+    setMappingBusy(true);
+    Promise.all([api.get('/api/admin/users'), api.get('/api/merchants')])
+      .then(([usersResponse, merchantsResponse]) => {
+        if (cancelled) return;
+        const users = Array.isArray(usersResponse.data) ? usersResponse.data : [];
+        const merchants = Array.isArray(merchantsResponse.data) ? merchantsResponse.data : [];
+        setMappingUsers(users.filter((u:any) => u.role === 'MERCHANT' && u.enabled));
+        setMappingMerchants(merchants.filter((m:any) => m.status === 'ACTIVE'));
+        setMappingUsername((old:string) => old || users.find((u:any) => u.role === 'MERCHANT' && u.enabled)?.username || '');
+        setMappingMerchantCode((old:string) => old || merchants.find((m:any) => m.status === 'ACTIVE')?.merchantCode || '');
+      })
+      .catch(e => { if (!cancelled) setError(errorMessage(e)); })
+      .finally(() => { if (!cancelled) setMappingBusy(false); });
+    return () => { cancelled = true; };
+  }, [current.mode]);
+
+  const saveMerchantMapping = async () => {
+    if (!mappingUsername || !mappingMerchantCode) { setError('Choose both a MERCHANT user and a merchant business.'); return; }
+    setMappingBusy(true); setError(''); setResult(null);
+    try {
+      const response = await api.post('/api/admin/merchant-users', { username: mappingUsername, merchantCode: mappingMerchantCode });
+      setResult(response.data);
+      const refreshed = await api.get('/api/admin/merchant-users');
+      setData(rowsFrom(refreshed.data));
+    } catch (e) { setError(errorMessage(e)); }
+    finally { setMappingBusy(false); }
+  };
 
   const makePayload = () => {
     if (current.mode === 'iso') return { mti, bitmap: bitmap.trim().toUpperCase(), rawData };
@@ -247,6 +284,35 @@ export default function OperationsWorkspace({kind}:{kind:Kind}) {
           </Stack>
         </Stack>
         {error && <Alert severity="error" sx={{mb:2}} onClose={()=>setError('')}>{error}</Alert>}
+
+        {current.mode === 'merchant-mappings' && <Grid container spacing={2}>
+          <Grid size={{xs:12,lg:5}}>
+            <Paper variant="outlined" sx={{p:2.2,borderRadius:3}}>
+              <Typography fontWeight={900} mb={.5}>Assign merchant user</Typography>
+              <Typography color="text.secondary" fontSize={12} mb={2}>Choose an enabled user with MERCHANT role and the merchant business this login should represent. Saving an existing username updates its active association.</Typography>
+              <Stack spacing={1.5}>
+                <TextField select fullWidth size="small" label="Merchant application user" value={mappingUsername} onChange={e=>setMappingUsername(e.target.value)} disabled={mappingBusy}>
+                  {mappingUsers.map((u:any)=><MenuItem key={u.userId} value={u.username}>{u.username} · {u.email}</MenuItem>)}
+                </TextField>
+                <TextField select fullWidth size="small" label="Merchant business" value={mappingMerchantCode} onChange={e=>setMappingMerchantCode(e.target.value)} disabled={mappingBusy}>
+                  {mappingMerchants.map((m:any)=><MenuItem key={m.merchantId} value={m.merchantCode}>{m.displayName} · {m.merchantCode}</MenuItem>)}
+                </TextField>
+                <Button fullWidth variant="contained" disabled={mappingBusy || !mappingUsername || !mappingMerchantCode} onClick={()=>void saveMerchantMapping()}>{mappingBusy?'Saving…':'Save merchant mapping'}</Button>
+                <Alert severity="info">A user must have the MERCHANT role. This action updates the mapping through the backend API; no manual SQL is needed.</Alert>
+              </Stack>
+            </Paper>
+          </Grid>
+          <Grid size={{xs:12,lg:7}}>
+            <Paper variant="outlined" sx={{p:2.2,borderRadius:3}}>
+              <Stack direction="row" justifyContent="space-between" alignItems="center" mb={1.5}>
+                <Box><Typography fontWeight={900}>Existing merchant mappings</Typography><Typography color="text.secondary" fontSize={12}>Backend records for users currently associated with merchants.</Typography></Box>
+                <Button size="small" startIcon={<RefreshCw size={14}/>} onClick={()=>void load()} disabled={loading || mappingBusy}>Refresh</Button>
+              </Stack>
+              {data.length===0 ? <Alert severity="info">No mapping records returned. Save a mapping or refresh.</Alert> : <Box sx={{overflowX:'auto'}}><Table size="small"><TableHead><TableRow>{['Username','Merchant','Merchant code','Status'].map(x=><TableCell key={x}>{x}</TableCell>)}</TableRow></TableHead><TableBody>{data.map((row:any)=><TableRow key={row.mappingId}><TableCell>{row.username}</TableCell><TableCell>{row.merchantName}</TableCell><TableCell>{row.merchantCode}</TableCell><TableCell><Chip size="small" label={row.status} color={row.status==='ACTIVE'?'success':'default'}/></TableCell></TableRow>)}</TableBody></Table></Box>}
+            </Paper>
+            {result && <Box mt={2}><JsonResponse value={result}/></Box>}
+          </Grid>
+        </Grid>}
 
         {current.mode === 'review-actions' && <Grid container spacing={2}><Grid size={{xs:12,lg:7}}><Paper variant="outlined" sx={{p:2.2,borderRadius:3}}><Typography fontWeight={900}>Manual review actions</Typography><Typography color="text.secondary" fontSize={12} mb={2}>Operate on a review case ID returned by the Review cases tab.</Typography><Grid container spacing={1.5}><Grid size={{xs:12,sm:6}}><TextField fullWidth size="small" label="Risk assessment ID (create case)" value={form.riskAssessmentId||''} onChange={e=>setForm(v=>({...v,riskAssessmentId:e.target.value}))}/></Grid><Grid size={{xs:12,sm:6}}><TextField fullWidth size="small" label="Review case ID" value={form.reviewCaseId||''} onChange={e=>setForm(v=>({...v,reviewCaseId:e.target.value}))}/></Grid><Grid size={{xs:12,sm:6}}><TextField fullWidth size="small" label="Assignee username" value={form.username||''} onChange={e=>setForm(v=>({...v,username:e.target.value}))}/></Grid><Grid size={{xs:12}}><TextField fullWidth multiline minRows={2} size="small" label="Investigator note / resolution text" value={form.text||''} onChange={e=>setForm(v=>({...v,text:e.target.value}))}/></Grid><Grid size={{xs:12,sm:6}}><TextField select fullWidth size="small" label="Decision" value={form.decision||'APPROVED'} onChange={e=>setForm(v=>({...v,decision:e.target.value}))}><MenuItem value="APPROVED">APPROVED</MenuItem><MenuItem value="DECLINED">DECLINED</MenuItem></TextField></Grid></Grid><Stack direction="row" flexWrap="wrap" gap={1} mt={2}><Button variant="outlined" onClick={()=>void runOperationalAction('review-create')}>Create from risk ID</Button><Button variant="outlined" onClick={()=>void runOperationalAction('review-assign')} disabled={loading}>Assign case</Button><Button variant="outlined" onClick={()=>void runOperationalAction('review-note')} disabled={loading}>Add note</Button><Button variant="contained" onClick={()=>void runOperationalAction('review-resolve')} disabled={loading}>Resolve case</Button></Stack></Paper></Grid><Grid size={{xs:12,lg:5}}><JsonResponse value={result}/></Grid></Grid>}
 
